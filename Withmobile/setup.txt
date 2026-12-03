@@ -1,0 +1,8 @@
+pip install ultralytics flask cryptography qrcode
+
+python app.py path/to/model.pt            # this computer -> http://localhost:8000
+python app.py path/to/model.pt --lan      # phone on the same Wi-Fi -> scan the QR code
+
+
+python app.py path/to/model.pt
+cloudflared tunnel --url http://localhost:8000

@@ -1,0 +1,500 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>YOLO Vision</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #0a0c11;
+    --panel: #11141b;
+    --panel-2: #171b24;
+    --border: rgba(255, 255, 255, 0.07);
+    --text: #e9ecf3;
+    --muted: #8b93a7;
+    --accent: #7c5cff;
+    --accent-2: #22d3ee;
+    --ok: #34d399;
+    --bad: #f87171;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  [hidden] { display: none !important; }
+
+  body {
+    min-height: 100vh;
+    color: var(--text);
+    font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    background:
+      radial-gradient(900px 520px at 90% -10%, rgba(124, 92, 255, 0.2), transparent 60%),
+      radial-gradient(760px 460px at -10% 110%, rgba(34, 211, 238, 0.13), transparent 60%),
+      var(--bg);
+    background-attachment: fixed;
+  }
+  .app { max-width: 1280px; margin: 0 auto; padding: 24px; }
+
+  /* ---------- header ---------- */
+  .topbar { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 22px; }
+  .brand { display: flex; align-items: center; gap: 14px; min-width: 0; }
+  .logo {
+    width: 44px; height: 44px; flex-shrink: 0; display: grid; place-items: center;
+    border-radius: 14px; color: #fff;
+    background: linear-gradient(135deg, var(--accent), var(--accent-2));
+    box-shadow: 0 8px 24px rgba(124, 92, 255, 0.35);
+  }
+  .brand h1 { font-size: 20px; letter-spacing: -0.02em; }
+  .brand p { font-size: 13px; color: var(--muted); margin-top: 2px; }
+
+  .status {
+    display: flex; align-items: center; gap: 8px; padding: 8px 14px; border-radius: 999px;
+    background: var(--panel); border: 1px solid var(--border);
+    font-size: 13px; font-weight: 500; color: var(--muted); white-space: nowrap;
+  }
+  .status .dot { width: 8px; height: 8px; border-radius: 50%; background: #566078; }
+  .status.live { color: var(--text); }
+  .status.live .dot { background: var(--ok); animation: pulse 1.6s infinite; }
+  .status.error { color: #fca5a5; }
+  .status.error .dot { background: var(--bad); }
+  @keyframes pulse {
+    from { box-shadow: 0 0 0 0 rgba(52, 211, 153, 0.55); }
+    to   { box-shadow: 0 0 0 9px rgba(52, 211, 153, 0); }
+  }
+
+  /* ---------- layout & cards ---------- */
+  .layout { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 20px; align-items: start; }
+  @media (max-width: 960px) { .layout { grid-template-columns: 1fr; } }
+  .side { display: flex; flex-direction: column; gap: 20px; }
+  .card {
+    padding: 16px; border-radius: 20px; border: 1px solid var(--border);
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.035), rgba(255, 255, 255, 0.01)), var(--panel);
+    box-shadow: 0 18px 50px rgba(0, 0, 0, 0.35);
+  }
+  .card h3 {
+    margin-bottom: 12px; font-size: 12px; font-weight: 600; color: var(--muted);
+    text-transform: uppercase; letter-spacing: 0.08em;
+  }
+
+  /* ---------- video stage ---------- */
+  .stage {
+    --ar: 1.7778;                                  /* updated from the real camera size */
+    position: relative; margin: 0 auto; overflow: hidden;
+    width: min(100%, calc(72vh * var(--ar))); aspect-ratio: var(--ar);
+    border-radius: 14px; border: 1px solid var(--border); background: #05060a;
+  }
+  .stage video, .stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .stage video.mirror { transform: scaleX(-1); }
+
+  .placeholder {
+    position: absolute; inset: 0; padding: 24px; text-align: center; color: var(--muted);
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
+    background:
+      radial-gradient(circle at 50% 40%, rgba(124, 92, 255, 0.14), transparent 60%),
+      repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.025) 0 1px, transparent 1px 36px),
+      repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.025) 0 1px, transparent 1px 36px),
+      #07080c;
+  }
+  .placeholder svg { color: #5d6680; }
+  .placeholder h2 { font-size: 20px; letter-spacing: -0.01em; color: var(--text); }
+  .placeholder p { max-width: 360px; font-size: 14px; line-height: 1.5; }
+  .placeholder .error { color: #fca5a5; }
+  .placeholder .error:empty { display: none; }
+  .placeholder .btn { margin-top: 8px; }
+
+  .hud {
+    position: absolute; top: 12px; left: 12px; display: flex; gap: 16px; padding: 8px 14px;
+    border-radius: 12px; border: 1px solid rgba(255, 255, 255, 0.1); pointer-events: none;
+    background: rgba(8, 10, 14, 0.6); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+    font-variant-numeric: tabular-nums;
+  }
+  .hud div { display: flex; align-items: baseline; gap: 5px; }
+  .hud b { font-size: 15px; }
+  .hud span { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
+
+  /* ---------- buttons & select ---------- */
+  .controls { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-top: 14px; }
+  .btn {
+    -webkit-appearance: none; appearance: none; min-width: 140px;
+    padding: 11px 20px; border-radius: 12px; border: 1px solid transparent;
+    font: inherit; font-size: 14px; font-weight: 600; color: #fff; cursor: pointer; white-space: nowrap;
+    transition: transform 0.12s, box-shadow 0.2s, background 0.2s;
+  }
+  .btn:active { transform: translateY(1px); }
+  .btn.primary {
+    background: linear-gradient(135deg, var(--accent), #4f8cff 60%, var(--accent-2));
+    box-shadow: 0 8px 24px rgba(124, 92, 255, 0.35);
+  }
+  .btn.primary:hover { box-shadow: 0 10px 30px rgba(124, 92, 255, 0.5); }
+  .btn.danger { background: rgba(248, 113, 113, 0.12); border-color: rgba(248, 113, 113, 0.4); color: #fca5a5; }
+  .btn.danger:hover { background: rgba(248, 113, 113, 0.2); }
+
+  select {
+    -webkit-appearance: none; appearance: none; flex: 1; min-width: 180px;
+    padding: 11px 38px 11px 14px; border-radius: 12px; border: 1px solid var(--border);
+    background: var(--panel-2) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%238b93a7' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E") no-repeat right 14px center;
+    color: var(--text); font: inherit; font-size: 14px; cursor: pointer; text-overflow: ellipsis;
+  }
+  .btn:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--accent-2); outline-offset: 2px; }
+
+  /* ---------- detections list ---------- */
+  .det-list { list-style: none; display: flex; flex-direction: column; gap: 10px; max-height: 320px; overflow-y: auto; }
+  .det {
+    display: flex; align-items: center; gap: 12px; padding: 10px 12px;
+    background: var(--panel-2); border: 1px solid var(--border); border-radius: 12px;
+  }
+  .swatch { width: 10px; height: 36px; border-radius: 6px; flex-shrink: 0; }
+  .det-body { flex: 1; min-width: 0; }
+  .det-row { display: flex; align-items: center; gap: 8px; }
+  .det-name { font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .det-count { font-size: 12px; padding: 1px 7px; border-radius: 999px; background: rgba(255, 255, 255, 0.08); color: var(--muted); }
+  .bar { height: 5px; margin-top: 7px; border-radius: 99px; background: rgba(255, 255, 255, 0.08); overflow: hidden; }
+  .bar i { display: block; height: 100%; border-radius: inherit; transition: width 0.15s; }
+  .det-conf { font-size: 14px; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .empty { padding: 14px 4px; font-size: 14px; text-align: center; color: var(--muted); }
+
+  /* ---------- settings ---------- */
+  .field { margin-bottom: 16px; }
+  .field-head { display: flex; justify-content: space-between; margin-bottom: 12px; font-size: 14px; }
+  .field-head output { color: var(--muted); font-variant-numeric: tabular-nums; }
+
+  input[type="range"] {
+    -webkit-appearance: none; appearance: none; width: 100%; height: 6px; border-radius: 999px; cursor: pointer;
+    background: linear-gradient(90deg, var(--accent), var(--accent-2)) left center / var(--fill, 40%) 100% no-repeat, #2a3040;
+  }
+  input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none; width: 18px; height: 18px; border-radius: 50%;
+    background: #fff; box-shadow: 0 0 0 4px rgba(124, 92, 255, 0.35);
+  }
+  input[type="range"]::-moz-range-thumb {
+    width: 18px; height: 18px; border: 0; border-radius: 50%;
+    background: #fff; box-shadow: 0 0 0 4px rgba(124, 92, 255, 0.35);
+  }
+
+  .switch {
+    display: flex; align-items: center; justify-content: space-between; padding: 12px 0;
+    border-top: 1px solid var(--border); font-size: 14px; cursor: pointer;
+  }
+  .switch input {
+    -webkit-appearance: none; appearance: none; position: relative; flex-shrink: 0;
+    width: 42px; height: 24px; border-radius: 999px; background: #2a3040; cursor: pointer; transition: background 0.2s;
+  }
+  .switch input::after {
+    content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px;
+    border-radius: 50%; background: #fff; transition: transform 0.2s;
+  }
+  .switch input:checked { background: linear-gradient(135deg, var(--accent), var(--accent-2)); }
+  .switch input:checked::after { transform: translateX(18px); }
+</style>
+</head>
+
+<body>
+<div class="app">
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2" />
+          <circle cx="12" cy="12" r="3" />
+        </svg>
+      </div>
+      <div>
+        <h1>YOLO Vision</h1>
+        <p id="modelLine">Loading model...</p>
+      </div>
+    </div>
+    <div class="status idle" id="status"><span class="dot"></span><span id="statusText">Idle</span></div>
+  </header>
+
+  <main class="layout">
+    <section class="card">
+      <div class="stage" id="stage">
+        <video id="video" autoplay playsinline muted></video>
+        <canvas id="overlay"></canvas>
+
+        <div class="placeholder" id="placeholder">
+          <svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M23 7l-7 5 7 5V7z" /><rect x="1" y="5" width="15" height="14" rx="2" />
+          </svg>
+          <h2>Camera is off</h2>
+          <p>Start the camera and your model will detect objects in real time.</p>
+          <p class="error" id="error"></p>
+          <button class="btn primary" id="startBig">Start camera</button>
+        </div>
+
+        <div class="hud" id="hud" hidden>
+          <div><b id="fps">0</b><span>fps</span></div>
+          <div title="Model inference time per frame"><b id="ms">0</b><span>ms</span></div>
+          <div><b id="count">0</b><span>objects</span></div>
+        </div>
+      </div>
+
+      <div class="controls">
+        <button class="btn primary" id="toggle">Start camera</button>
+        <select id="camera" aria-label="Camera"><option value="">Default camera</option></select>
+      </div>
+    </section>
+
+    <aside class="side">
+      <section class="card">
+        <h3>Detections</h3>
+        <ul class="det-list" id="list"></ul>
+        <p class="empty" id="empty">No objects detected</p>
+      </section>
+
+      <section class="card">
+        <h3>Settings</h3>
+        <div class="field">
+          <div class="field-head"><label for="conf">Confidence threshold</label><output id="confOut">40%</output></div>
+          <input type="range" id="conf" min="5" max="95" step="5" value="40" />
+        </div>
+        <label class="switch"><span>Mirror view</span><input type="checkbox" id="mirror" /></label>
+        <label class="switch"><span>Show labels</span><input type="checkbox" id="labels" checked /></label>
+        <label class="switch"><span>Show confidence</span><input type="checkbox" id="scores" checked /></label>
+      </section>
+    </aside>
+  </main>
+</div>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const stage = $('stage'), video = $('video'), overlay = $('overlay');
+  const ctx = overlay.getContext('2d');
+  const grab = document.createElement('canvas');          // off-screen canvas used to grab frames
+  const gctx = grab.getContext('2d');
+
+  const state = { stream: null, running: false, starting: false, token: 0, imgsz: 640, fps: 0, dets: [] };
+  const opt = {
+    get conf()   { return $('conf').value / 100; },
+    get mirror() { return $('mirror').checked; },
+    get labels() { return $('labels').checked; },
+    get scores() { return $('scores').checked; },
+  };
+
+  const colorFor = (cls, a = 1) => `hsla(${(cls * 137.508 + 210) % 360}, 90%, 62%, ${a})`;
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  const cameraErrors = {
+    NotAllowedError: 'Camera access was blocked. Allow it in your browser settings and try again.',
+    NotFoundError: 'No camera was found on this device.',
+    NotReadableError: 'The camera is busy. Close any other app that is using it.',
+    OverconstrainedError: 'That camera is not available any more. Pick another one.',
+  };
+
+  function setStatus(kind, text) {
+    $('status').className = 'status ' + kind;
+    $('statusText').textContent = text;
+  }
+
+  function setRunningUI(on) {
+    $('placeholder').hidden = on;
+    $('hud').hidden = !on;
+    $('toggle').textContent = on ? 'Stop camera' : 'Start camera';
+    $('toggle').className = 'btn ' + (on ? 'danger' : 'primary');
+  }
+
+  /* ---------------- drawing ---------------- */
+  function rr(c, x, y, w, h, r) {                         // rounded rectangle path
+    r = Math.max(0, Math.min(r, w / 2, h / 2));
+    c.beginPath();
+    c.moveTo(x + r, y);
+    c.arcTo(x + w, y, x + w, y + h, r);
+    c.arcTo(x + w, y + h, x, y + h, r);
+    c.arcTo(x, y + h, x, y, r);
+    c.arcTo(x, y, x + w, y, r);
+    c.closePath();
+  }
+
+  function draw() {
+    const W = overlay.width, H = overlay.height;
+    ctx.clearRect(0, 0, W, H);
+    const k = W / (overlay.clientWidth || W);              // keeps lines/text the same size on screen
+    ctx.lineWidth = 2.5 * k;
+    ctx.font = `600 ${13 * k}px Inter, system-ui, sans-serif`;
+    ctx.textBaseline = 'middle';
+
+    for (const d of state.dets) {
+      let [x1, y1, x2, y2] = d.box;
+      x1 *= W; x2 *= W; y1 *= H; y2 *= H;
+      if (opt.mirror) [x1, x2] = [W - x2, W - x1];
+
+      rr(ctx, x1, y1, x2 - x1, y2 - y1, 6 * k);
+      ctx.fillStyle = colorFor(d.cls, 0.1);
+      ctx.fill();
+      ctx.strokeStyle = colorFor(d.cls);
+      ctx.stroke();
+
+      if (!opt.labels) continue;
+      const text = opt.scores ? `${d.name} ${Math.round(d.conf * 100)}%` : d.name;
+      const padX = 8 * k, lh = 22 * k;
+      const lw = ctx.measureText(text).width + padX * 2;
+      const lx = Math.max(0, Math.min(x1, W - lw));
+      const ly = y1 - lh >= 0 ? y1 - lh : y1;              // flip inside the box if there's no room above
+      rr(ctx, lx, ly, lw, lh, 6 * k);
+      ctx.fillStyle = colorFor(d.cls);
+      ctx.fill();
+      ctx.fillStyle = '#0a0c11';
+      ctx.fillText(text, lx + padX, ly + lh / 2 + 0.5 * k);
+    }
+  }
+
+  function renderList(dets) {
+    const groups = new Map();
+    for (const d of dets) {
+      const g = groups.get(d.cls) || { cls: d.cls, name: d.name, n: 0, best: 0 };
+      g.n++;
+      g.best = Math.max(g.best, d.conf);
+      groups.set(d.cls, g);
+    }
+    const rows = [...groups.values()].sort((a, b) => b.n - a.n || b.best - a.best);
+    $('empty').hidden = rows.length > 0;
+    $('list').innerHTML = rows.map((g) => `
+      <li class="det">
+        <span class="swatch" style="background:${colorFor(g.cls)}"></span>
+        <div class="det-body">
+          <div class="det-row">
+            <span class="det-name">${esc(g.name)}</span>
+            ${g.n > 1 ? `<span class="det-count">&times;${g.n}</span>` : ''}
+          </div>
+          <div class="bar"><i style="width:${g.best * 100}%;background:${colorFor(g.cls)}"></i></div>
+        </div>
+        <span class="det-conf">${Math.round(g.best * 100)}%</span>
+      </li>`).join('');
+  }
+
+  /* ---------------- camera ---------------- */
+  function stopStream() {
+    if (state.stream) state.stream.getTracks().forEach((t) => t.stop());
+    state.stream = null;
+    video.srcObject = null;
+  }
+
+  async function listCameras() {
+    const cams = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'videoinput');
+    const current = state.stream?.getVideoTracks()[0]?.getSettings().deviceId;
+    $('camera').innerHTML = cams
+      .map((c, i) => `<option value="${esc(c.deviceId)}">${esc(c.label || 'Camera ' + (i + 1))}</option>`)
+      .join('');
+    if (current) $('camera').value = current;
+  }
+
+  function stopCamera() {
+    state.token++;                                         // makes any running loop exit
+    state.running = false;
+    stopStream();
+    state.dets = [];
+    ctx.clearRect(0, 0, overlay.width, overlay.height);
+    renderList([]);
+    setRunningUI(false);
+    setStatus('idle', 'Idle');
+  }
+
+  async function startCamera() {
+    if (state.starting) return;
+    $('error').textContent = '';
+    if (!navigator.mediaDevices?.getUserMedia) {
+      $('error').textContent = 'Camera access needs a secure page. Open this app at http://localhost:8000.';
+      return;
+    }
+    state.starting = true;
+    try {
+      stopStream();
+      const deviceId = $('camera').value;
+      state.stream = await navigator.mediaDevices.getUserMedia({
+        audio: false,
+        video: { width: { ideal: 1280 }, height: { ideal: 720 }, ...(deviceId ? { deviceId: { exact: deviceId } } : {}) },
+      });
+      state.stream.getVideoTracks()[0].addEventListener('ended', () => {
+        if (state.running) { stopCamera(); $('error').textContent = 'The camera was disconnected.'; }
+      });
+      video.srcObject = state.stream;
+      await video.play();
+
+      overlay.width = video.videoWidth;
+      overlay.height = video.videoHeight;
+      stage.style.setProperty('--ar', video.videoWidth / video.videoHeight);
+      video.classList.toggle('mirror', opt.mirror);
+      await listCameras();
+
+      state.running = true;
+      state.fps = 0;
+      setRunningUI(true);
+      setStatus('live', 'Live');
+      loop(++state.token);
+    } catch (err) {
+      stopCamera();
+      $('error').textContent = cameraErrors[err.name] || `Could not start the camera (${err.message || err.name}).`;
+    } finally {
+      state.starting = false;
+    }
+  }
+
+  /* ---------------- detection loop ---------------- */
+  // Sends one frame at a time and waits for the answer, so it automatically
+  // runs as fast as your hardware allows without piling up requests.
+  async function loop(token) {
+    if (token !== state.token) return;
+    if (!video.videoWidth) return requestAnimationFrame(() => loop(token));
+
+    const t0 = performance.now();
+    try {
+      const w = Math.min(video.videoWidth, state.imgsz);
+      const h = Math.round((video.videoHeight * w) / video.videoWidth);
+      if (grab.width !== w || grab.height !== h) { grab.width = w; grab.height = h; }
+      gctx.drawImage(video, 0, 0, w, h);                   // un-mirrored frame, so the model sees the real image
+      const blob = await new Promise((res) => grab.toBlob(res, 'image/jpeg', 0.75));
+
+      const resp = await fetch(`/api/detect?conf=${opt.conf}`, { method: 'POST', body: blob });
+      if (!resp.ok) throw new Error('HTTP ' + resp.status);
+      const data = await resp.json();
+      if (token !== state.token) return;
+
+      state.dets = data.detections;
+      draw();
+      renderList(state.dets);
+
+      const dt = performance.now() - t0;
+      state.fps = state.fps ? state.fps * 0.8 + (1000 / dt) * 0.2 : 1000 / dt;
+      $('fps').textContent = Math.round(state.fps);
+      $('ms').textContent = Math.round(data.ms);
+      $('count').textContent = state.dets.length;
+      setStatus('live', 'Live');
+    } catch (err) {
+      console.error(err);
+      if (token !== state.token) return;
+      setStatus('error', 'Server unreachable');
+      await sleep(1000);
+    }
+    requestAnimationFrame(() => loop(token));
+  }
+
+  /* ---------------- wiring ---------------- */
+  $('toggle').addEventListener('click', () => (state.running ? stopCamera() : startCamera()));
+  $('startBig').addEventListener('click', startCamera);
+  $('camera').addEventListener('change', () => { if (state.running) startCamera(); });
+  $('mirror').addEventListener('change', () => { video.classList.toggle('mirror', opt.mirror); draw(); });
+  $('labels').addEventListener('change', draw);
+  $('scores').addEventListener('change', draw);
+  $('conf').addEventListener('input', (e) => {
+    const el = e.target;
+    $('confOut').textContent = el.value + '%';
+    el.style.setProperty('--fill', ((el.value - el.min) / (el.max - el.min)) * 100 + '%');
+  });
+
+  (async () => {
+    $('conf').dispatchEvent(new Event('input'));
+    renderList([]);
+    try {
+      const info = await (await fetch('/api/info')).json();
+      state.imgsz = info.imgsz;
+      $('modelLine').textContent = `${info.model} \u00b7 ${info.classes} classes \u00b7 ${info.device}`;
+    } catch {
+      $('modelLine').textContent = 'Cannot reach the Python server';
+      setStatus('error', 'Server unreachable');
+    }
+  })();
+})();
+</script>
+</body>
+</html>

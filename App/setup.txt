@@ -1,0 +1,3 @@
+pip install ultralytics flask
+python app.py                      # uses MODEL_PATH set at the top of app.py
+python app.py path/to/model.pt     # or pass the path directly
